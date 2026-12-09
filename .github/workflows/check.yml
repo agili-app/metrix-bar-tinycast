@@ -37,8 +37,10 @@ jobs:
             out="$(mktemp -d)"
             (cd "$dir" && ./node_modules/.bin/ray build -e dist -o "$out" --non-interactive)
             test -f "$out/package.json"
-            test -f "$out/search-dashboards.js"
             test -f "$out/assets/icon.png"
-            ! grep -q "stream/consumers" "$out/search-dashboards.js"
+            for cmd in search-dashboards refresh-all-dashboards browse-registries search-inboxes; do
+              test -f "$out/$cmd.js"
+              ! grep -qE "stream/consumers|node:http|node:net|node:tls" "$out/$cmd.js"
+            done
             rm -rf "$dir" "$out"
           done

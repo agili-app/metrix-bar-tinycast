@@ -1,7 +1,7 @@
 {
   "$schema": "https://www.raycast.com/schemas/extension.json",
   "name": "metrix-bar",
-  "description": "Search your local Metrix.Bar dashboards and open their panels or settings in Tinycast.",
+  "description": "Search, control, and refresh local Metrix.Bar dashboards, browse registries, and inspect Plus inboxes in Tinycast.",
   "categories": [
     "Developer Tools",
     "Productivity"
@@ -35,7 +35,25 @@
     {
       "name": "search-dashboards",
       "title": "Search Dashboards",
-      "description": "Open a dashboard panel, configure a disabled dashboard, or add it to Tinycast Quicklinks.",
+      "description": "Search, open, refresh, toggle, pin, rename, group, or inspect installed Metrix.Bar dashboards.",
+      "mode": "view"
+    },
+    {
+      "name": "refresh-all-dashboards",
+      "title": "Refresh All Dashboards",
+      "description": "Trigger an immediate refresh for all enabled Metrix.Bar dashboards.",
+      "mode": "no-view"
+    },
+    {
+      "name": "browse-registries",
+      "title": "Browse Registries",
+      "description": "Browse Official, Awesome, and custom Metrix.Bar registries and install dashboards.",
+      "mode": "view"
+    },
+    {
+      "name": "search-inboxes",
+      "title": "Search Inboxes",
+      "description": "Copy Metrix.Bar Plus inbox addresses or webhooks and inspect recent messages.",
       "mode": "view"
     }
   ],

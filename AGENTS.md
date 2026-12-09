@@ -2,10 +2,14 @@
 
 ## Project Purpose and Current State
 
-- This project is a [Tinycast](https://tinycast.dev/) extension for quickly opening [Metrix.Bar](https://metrix.bar/) dashboards on macOS.
+- This project is a [Tinycast](https://tinycast.dev/) extension for searching, controlling, and refreshing local [Metrix.Bar](https://metrix.bar/) dashboards, browsing registries, and inspecting Plus Inboxes on macOS.
 - Tinycast runs Raycast-compatible extension manifests and built command bundles natively in JavaScriptCore + SwiftUI without Node.js or Electron.
-- Dashboards run in the local native Metrix.Bar app. Verify how to open a dashboard before implementing an integration; opening the website homepage does not complete dashboard integration.
-- The extension entry point is `src/search-dashboards.tsx`, rendered with `@raycast/api` list components. See `README.md` for installation and setup.
+- Dashboards run in the local native Metrix.Bar app (targeting Metrix.Bar v0.4.6+ OpenAPI without legacy schema fallbacks). Verify how to open or control a dashboard before implementing an integration.
+- Commands:
+  - `src/search-dashboards.tsx`: list, filter, group, inspect (`GET /v0/dashboards/:id`), control panels (`POST /v0/dashboards/:id/panel`), refresh, enable/disable, pin, rename, move groups, copy panel links, and create single/batch Tinycast Quicklinks.
+  - `src/refresh-all-dashboards.ts`: `no-view` command refreshing all enabled dashboards via `POST /v0/dashboards/:id/refresh` with HUD feedback.
+  - `src/browse-registries.tsx`: browse `GET /v0/registries?include_entries=true`, refresh catalogs (`POST /v0/registries/:id/refresh`), and start confirmed installs via `metrixbar://install/<id>[?registry=<slug>]`.
+  - `src/search-inboxes.tsx`: Plus Inbox viewer (`GET /v0/inboxes`, `GET /v0/inboxes/:id`, `PATCH /v0/inboxes/:id`, `GET /v0/inboxes/:id/messages`, `GET /v0/inboxes/:id/messages/:seq?format=parsed`).
 - Use English for project documentation, user-facing text, issues, and pull requests. Write this file, `README.md`, and `CHANGELOG.md` in English.
 
 ## Toolchain
@@ -28,22 +32,23 @@
 
 ## Validation Requirements
 
-- CI is configured in `.github/workflows/check.yml`. Update it when installation steps or check commands change.
+- CI is configured in `.github/workflows/check.yml`. Update it when installation steps, command entry points, or check commands change.
 - After changing extension code or configuration, run `pnpm run build`, `vp check`, `pnpm run typecheck`, and `vp test --run`.
-- Verify that Tinycast's **Install from GitHub** flow succeeds under both `pnpm install --ignore-scripts` and `npm install --ignore-scripts` followed by `node_modules/.bin/ray build -e dist -o <out> --non-interactive`, and that the bundle does not reference unsupported Node built-ins.
-- Test the built `dist/` bundle in Tinycast on macOS (via **Settings → Extensions → Install → Add from folder**) and confirm that searching, refreshing, copying panel links, and opening dashboards work end-to-end. If desktop testing is unavailable, explicitly record what remains unverified.
-- Local API integration tests must cover the dashboard list and selected item, the app not running, an incorrect address or token, redirects, aborts/timeouts, and no installed dashboards. Test request logic with simulated local servers; never put real tokens in test fixtures.
+- Verify that Tinycast's **Install from GitHub** flow succeeds under both `pnpm install --ignore-scripts` and `npm install --ignore-scripts` followed by `node_modules/.bin/ray build -e dist -o <out> --non-interactive`, and that none of the built command bundles reference unsupported Node built-ins (`stream/consumers`, `node:http`, `node:net`, `node:tls`).
+- Test the built `dist/` bundle in Tinycast on macOS (via **Settings → Extensions → Install → Add from folder**) and confirm that all four commands work end-to-end. If desktop testing is unavailable, explicitly record what remains unverified.
+- Local API integration tests must cover dashboards, detail snapshots, panel control, refresh, enable/disable, metadata patching, groups, registries, Plus inboxes/messages, RFC 9457 error mapping, redirects, aborts/timeouts, and malformed responses using simulated local servers; never put real tokens in test fixtures.
 
 ## Tinycast Runtime and Metrix.Bar Integration
 
 - Tinycast executes bundles in JavaScriptCore with a partial Node shim layer. Do not import unsupported Node modules (such as `node:stream/consumers`, `net`, or `tls`) and avoid `node:http` (its Tinycast shim ignores `AbortSignal`).
 - Use standard `fetch` for Metrix.Bar's local API. Race `fetch` and `response.text()` against `AbortSignal` events because Tinycast's `fetch` bridge only checks `signal.aborted` before and after the native `URLSession` call. Pass `redirect: "manual"` and also verify that `response.url` matches the loopback endpoint.
-- Do not use `@raycast/api` surfaces that Tinycast does not implement, including `Action.CreateQuicklink`, `Action.CreateSnippet`, `Action.ToggleQuickLook`, `AI`, `BrowserExtension`, and `WindowManagement`.
+- Do not use `@raycast/api` surfaces that Tinycast does not implement, including `Action.CreateQuicklink`, `Action.CreateSnippet`, `Action.ToggleQuickLook`, `AI`, `tools/`, `BrowserExtension`, and `WindowManagement`.
 - Do not call `Action.Open` or `open()` with `tinycast://command/...` URLs; Tinycast intercepts `tinycast://` and `raycast://` links from extensions unless they target an installed extension command. To launch Tinycast's documented `tinycast://command/create-quicklink` flow (single or batch Quicklink import), invoke `/usr/bin/open` via `node:child_process` (`execFile`), validate the 64 KiB `context` byte limit, and let Tinycast handle its own Quicklinks toggle and deeplink consent prompt.
-- Tinycast fits remote icon URLs to `0.76` of the 26pt row icon box (~19.8pt), whereas inline `data:image/svg+xml` icons render unscaled and native SF symbols render at `0.62` (~16pt). Batch-fetch named Iconify icons via `https://api.iconify.design/<prefix>.json?icons=...`, cache the raw SVGs in `@raycast/api`'s `Cache` (with remote URL fallback on cache miss), and pad inline SVG `viewBox` dimensions at render time (`scale = 0.7`, explicit `64×64` pixels) so dashboard icons visually match Tinycast's native row symbols.
+- Tinycast fits remote icon URLs to `0.76` of the 26pt row icon box (~19.8pt), whereas inline `data:image/svg+xml` icons render unscaled and native SF symbols render at `0.62` (~16pt). Batch-fetch named Iconify icons via `https://api.iconify.design/<prefix>.json?icons=...`, cache the raw SVGs in `@raycast/api`'s `Cache` (with remote URL fallback on cache miss), and pad inline SVG `viewBox` dimensions at render time (`scale = 0.7`, explicit `64×64` pixels) so dashboard and registry icons visually match Tinycast's native row symbols.
 - Obtain the local API address and Bearer token from Metrix.Bar's Agent settings page. Port `6387` in documentation is an example only; never hardcode it.
-- `GET /v0/dashboards` lists dashboards. `title` is optional; fall back to the instance ID for display. Route actions using `enabled`, not `status`. For enabled dashboards, open `metrixbar://panel/<instanceID>`, offer **Add to Tinycast Search** (`tinycast://command/create-quicklink`), and offer **Copy Panel Link** (`Action.CopyToClipboard`). When 2 or more dashboards are enabled, also offer **Add All to Tinycast Search** (disambiguating duplicate titles with the instance ID). For disabled dashboards, open `metrixbar://open/<instanceID>` and do not offer Quicklink creation or panel link copying.
-- Use instance IDs from the local API, encoded as a single path segment with `encodeURIComponent`. Do not substitute remote catalog IDs.
+- `GET /v0/dashboards` returns `SummaryView` items with required `id`, `dashboard_id`, `name`, `enabled`, `pinned`, `status`, and `protocol_version`. Display `name` first (falling back to `title` then `id`). Route primary actions using `enabled`, not `status`.
+- Parse RFC 9457 `application/problem+json` `code` values via strict allowlist/pattern checks and display fixed diagnostic messages only; never surface raw response details or tokens in UI copy or logs.
+- Use instance IDs from the local API, encoded as a single path segment with `encodeURIComponent`. Do not substitute remote catalog IDs for installed instance routes; use `metrixbar://install/<slug>[?registry=<registry>]` only for confirmed registry installs.
 - The local API accepts only loopback access (`127.0.0.1`, `localhost`, `[::1]` over HTTP). All endpoints except `GET /v0/health` require Bearer authentication, and requests with an `Origin` header are rejected.
 - Store the token in a `password` preference with a placeholder and read preferences via `getPreferenceValues<Preferences>()`. Never read Metrix.Bar's private config files or include tokens in logs or error messages.
 - Keep `pnpm-lock.yaml` and do not commit `node_modules/`, `dist/`, `raycast-env.d.ts`, or tool caches (excluded via `.gitignore`).
@@ -53,4 +58,4 @@
 - Tinycast: [Extensions](https://tinycast.dev/docs/extensions/), [Installing](https://tinycast.dev/docs/extensions/installing/), [Compatibility](https://tinycast.dev/docs/extensions/compatibility/), [Configuring](https://tinycast.dev/docs/extensions/customising/), [Quicklinks](https://tinycast.dev/docs/launcher/quicklinks/).
 - Raycast API (manifest & component contract): [Manifest](https://developers.raycast.com/information/manifest), [API Reference](https://developers.raycast.com/api-reference).
 - Vite+: [Environment Management](https://viteplus.dev/guide/env), [Task Execution and Built-in Commands](https://viteplus.dev/guide/run).
-- Metrix.Bar: [Documentation Index](https://metrix.bar/llms.txt), [Local API](https://metrix.bar/docs/local-api.md), [Registries and External Links](https://metrix.bar/docs/registries.md), [OpenAPI](https://metrix.bar/openapi.json).
+- Metrix.Bar: [Documentation Index](https://metrix.bar/llms.txt), [Local API](https://metrix.bar/docs/local-api.md), [URL Schemes](https://metrix.bar/docs/url-schemes.md), [Registries and External Links](https://metrix.bar/docs/registries.md), [OpenAPI](https://metrix.bar/openapi.json).
