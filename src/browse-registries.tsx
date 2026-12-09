@@ -1,23 +1,11 @@
-import {
-  Action,
-  ActionPanel,
-  Color,
-  getPreferenceValues,
-  Icon,
-  type Image,
-  Keyboard,
-  List,
-  showToast,
-  Toast,
-} from "@raycast/api";
-import { type AsyncState, usePromise } from "@raycast/utils";
-import { useMemo, useRef, useState } from "react";
+import { Action, ActionPanel, Color, getPreferenceValues, Icon, Keyboard, List, showToast, Toast } from "@raycast/api";
+import { useMemo, useState } from "react";
 
-import { SettingsActions, showMetrixErrorToast } from "./components/settings-actions";
-import { dashboardIconSource } from "./lib/dashboard-icons";
-import { getEmptyView } from "./lib/dashboard-state";
+import { MetrixEmptyView, SettingsActions, showMetrixErrorToast } from "./components/settings-actions";
+import { dashboardListIcon, useInlineIcons } from "./hooks/use-inline-icons";
+import { useMetrixQuery } from "./hooks/use-metrix-query";
 import {
-  dashboardPanelModeURL,
+  dashboardPanelURL,
   dashboardSettingsURL,
   isSafeExternalURL,
   REGISTRIES_SETTINGS_URL,
@@ -30,7 +18,8 @@ import {
   type RegistryEntry,
   type RegistrySummary,
 } from "./lib/metrix";
-import { useInlineIcons } from "./lib/use-inline-icons";
+import { uniqueKeywords } from "./lib/presenters";
+import { resolveListStatus } from "./lib/view-state";
 
 const REGISTRY_EMPTY_COPY = {
   loadingTitle: "Loading Registries…",
@@ -79,12 +68,8 @@ function RegistryEntryActions({
   refresh: () => void;
 }) {
   const primaryInstalled = entry.installed[0];
-  let installURL: string | undefined;
-  try {
-    installURL = registryInstallURL(entry.id, registry.id);
-  } catch {
-    installURL = undefined;
-  }
+  const installURL = registryInstallURL(entry.id, registry.id);
+  const canInstall = !entry.incompatible && Boolean(installURL);
 
   async function handleRefreshRegistry() {
     const toast = await showToast({ style: Toast.Style.Animated, title: `Refreshing ${registry.name}…` });
@@ -101,7 +86,7 @@ function RegistryEntryActions({
   return (
     <ActionPanel>
       <ActionPanel.Section>
-        {!entry.incompatible && installURL ? (
+        {canInstall && installURL ? (
           <Action.Open
             title={entry.installed.length > 0 ? "Install Another Instance" : "Install Dashboard"}
             icon={Icon.Download}
@@ -114,7 +99,7 @@ function RegistryEntryActions({
           <Action.Open
             title="Open Installed Panel"
             icon={Icon.AppWindow}
-            target={dashboardPanelModeURL(primaryInstalled.id, "open")}
+            target={dashboardPanelURL(primaryInstalled.id)}
           />
         )}
         {primaryInstalled && (
@@ -149,7 +134,9 @@ function RegistryEntryActions({
           shortcut={Keyboard.Shortcut.Common.Refresh}
           onAction={refresh}
         />
-        <Action.Open title="Open Registries Settings" icon={Icon.AppWindowGrid3x3} target={REGISTRIES_SETTINGS_URL} />
+        {canInstall && (
+          <Action.Open title="Open Registries Settings" icon={Icon.AppWindowGrid3x3} target={REGISTRIES_SETTINGS_URL} />
+        )}
         <SettingsActions />
       </ActionPanel.Section>
     </ActionPanel>
@@ -158,16 +145,10 @@ function RegistryEntryActions({
 
 export default function BrowseRegistries() {
   const preferences = getPreferenceValues<Preferences>();
-  const { apiUrl, apiToken } = preferences;
   const [selectedRegistry, setSelectedRegistry] = useState("all");
-  const abortable = useRef<AbortController | null>(null);
 
-  const state = usePromise(
-    (url: string, token: string) => fetchRegistries({ apiUrl: url, apiToken: token }, true, abortable.current?.signal),
-    [apiUrl, apiToken],
-    { abortable, onError: () => undefined },
-  );
-  const { data: registries = [], error, isLoading, revalidate } = state;
+  const state = useMetrixQuery(fetchRegistries, preferences, [true]);
+  const { data: registries = [], isLoading, revalidate } = state;
 
   const enabledRegistries = useMemo(() => registries.filter((registry) => registry.enabled), [registries]);
   const visibleRegistries = useMemo(
@@ -185,12 +166,6 @@ export default function BrowseRegistries() {
   const rawIcons = useMemo(() => allEntries.map((entry) => entry.icon), [allEntries]);
   const inlineIcons = useInlineIcons(rawIcons);
 
-  const emptyState: AsyncState<RegistryEntry[]> = isLoading
-    ? { isLoading: true }
-    : error
-      ? { isLoading: false, error }
-      : { isLoading: false, data: allEntries };
-
   return (
     <List
       isLoading={isLoading}
@@ -204,9 +179,10 @@ export default function BrowseRegistries() {
         </List.Dropdown>
       }
     >
-      <List.EmptyView
-        icon={!isLoading && error ? Icon.ExclamationMark : Icon.AppWindowGrid3x3}
-        {...getEmptyView(emptyState, REGISTRY_EMPTY_COPY)}
+      <MetrixEmptyView
+        status={resolveListStatus(state, allEntries.length)}
+        copy={REGISTRY_EMPTY_COPY}
+        icon={Icon.AppWindowGrid3x3}
         actions={
           <ActionPanel>
             <Action
@@ -229,32 +205,25 @@ export default function BrowseRegistries() {
             title={registry.name}
             subtitle={registry.error ? `Refresh failed (${entries.length} cached)` : `${entries.length}`}
           >
-            {entries.map((entry) => {
-              const source = dashboardIconSource(entry.icon, inlineIcons);
-              const icon: Image.ImageLike = source ? { source, fallback: Icon.AppWindow } : Icon.AppWindow;
-              const keywords = [entry.id, registry.id, registry.name, entry.category, entry.description].filter(
-                (value): value is string => Boolean(value?.trim()),
-              );
-              return (
-                <List.Item
-                  key={`${registry.id}/${entry.id}`}
-                  id={`${registry.id}/${entry.id}`}
-                  title={entry.name}
-                  subtitle={entry.description}
-                  icon={icon}
-                  keywords={keywords}
-                  accessories={entryAccessories(entry)}
-                  actions={
-                    <RegistryEntryActions
-                      registry={registry}
-                      entry={entry}
-                      preferences={preferences}
-                      refresh={revalidate}
-                    />
-                  }
-                />
-              );
-            })}
+            {entries.map((entry) => (
+              <List.Item
+                key={`${registry.id}/${entry.id}`}
+                id={`${registry.id}/${entry.id}`}
+                title={entry.name}
+                subtitle={entry.description}
+                icon={dashboardListIcon(entry.icon, inlineIcons)}
+                keywords={uniqueKeywords([entry.id, registry.id, registry.name, entry.category, entry.description])}
+                accessories={entryAccessories(entry)}
+                actions={
+                  <RegistryEntryActions
+                    registry={registry}
+                    entry={entry}
+                    preferences={preferences}
+                    refresh={revalidate}
+                  />
+                }
+              />
+            ))}
           </List.Section>
         );
       })}

@@ -1,4 +1,5 @@
-import { Action, ActionPanel, Icon, open, openExtensionPreferences, showToast, Toast } from "@raycast/api";
+import { Action, ActionPanel, Icon, List, open, openExtensionPreferences, showToast, Toast } from "@raycast/api";
+import type { ReactElement } from "react";
 
 import {
   ACCOUNT_SETTINGS_URL,
@@ -8,14 +9,11 @@ import {
   SETTINGS_GENERAL_URL,
 } from "../lib/deeplinks";
 import { MetrixError } from "../lib/metrix";
+import { type AsyncListStatus, type EmptyViewCopy, getEmptyView, safeErrorMessage } from "../lib/view-state";
 
 export async function showMetrixErrorToast(title: string, error: unknown): Promise<void> {
   const isMetrix = error instanceof MetrixError;
-  const message = isMetrix
-    ? error.message
-    : error instanceof Error
-      ? error.message
-      : "Unexpected error communicating with Metrix.Bar.";
+  const message = safeErrorMessage(error, "Unexpected error communicating with Metrix.Bar.");
 
   const primaryAction =
     isMetrix && (error.kind === "subscription" || error.kind === "account")
@@ -30,6 +28,42 @@ export async function showMetrixErrorToast(title: string, error: unknown): Promi
     message,
     primaryAction,
   });
+}
+
+export async function runMetrixAction(options: {
+  run: () => Promise<void>;
+  successTitle: string;
+  successMessage?: string;
+  errorTitle: string;
+  onSuccess?: () => void;
+}): Promise<void> {
+  try {
+    await options.run();
+    await showToast({ style: Toast.Style.Success, title: options.successTitle, message: options.successMessage });
+    options.onSuccess?.();
+  } catch (error) {
+    await showMetrixErrorToast(options.errorTitle, error);
+  }
+}
+
+export function MetrixEmptyView({
+  status,
+  copy,
+  icon,
+  actions,
+}: {
+  status: AsyncListStatus;
+  copy?: Partial<EmptyViewCopy>;
+  icon: Icon;
+  actions: ReactElement;
+}) {
+  return (
+    <List.EmptyView
+      icon={status.status === "error" ? Icon.ExclamationMark : icon}
+      {...getEmptyView(status, copy)}
+      actions={actions}
+    />
+  );
 }
 
 export function SettingsActions() {

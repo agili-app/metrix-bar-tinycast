@@ -1,20 +1,25 @@
-import { Cache } from "@raycast/api";
+import { Cache, Icon, type Image } from "@raycast/api";
+import { uniq } from "es-toolkit";
 import { useEffect, useMemo, useState } from "react";
 
-import { fetchIconifySVGs, resolveIconifyName } from "./dashboard-icons";
+import { dashboardIconSource, fetchIconifySVGs, resolveIconifyName } from "../lib/dashboard-icons";
+
+export function dashboardListIcon(
+  value: string | undefined,
+  inlineIcons: Readonly<Record<string, string>>,
+): Image.ImageLike {
+  const source = dashboardIconSource(value, inlineIcons);
+  return source ? { source, fallback: Icon.AppWindow } : Icon.AppWindow;
+}
 
 export function useInlineIcons(icons: readonly (string | undefined)[]): Record<string, string> {
   const cache = useMemo(() => new Cache({ namespace: "iconify-v1" }), []);
   const [fetched, setFetched] = useState<Record<string, string>>({});
 
-  const iconifyNames = useMemo(() => {
-    const unique = new Set<string>();
-    for (const icon of icons) {
-      const name = resolveIconifyName(icon);
-      if (name) unique.add(name);
-    }
-    return [...unique].sort();
-  }, [icons]);
+  const iconifyNames = useMemo(
+    () => uniq(icons.map((icon) => resolveIconifyName(icon)).filter((name): name is string => Boolean(name))).sort(),
+    [icons],
+  );
 
   const iconifyKey = iconifyNames.join(",");
 

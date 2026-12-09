@@ -1,6 +1,8 @@
 import { Buffer } from "node:buffer";
 
 import type { Image } from "@raycast/api";
+import { chunk, groupBy, uniq } from "es-toolkit";
+import { z } from "zod";
 
 const ICONIFY_BATCH_SIZE = 50;
 const ICONIFY_TIMEOUT_MS = 5_000;
@@ -23,34 +25,35 @@ const symbolAliases: Record<string, string> = {
   "wallet.pass": "wallet-3-line",
 };
 
-interface IconifyIconEntry {
-  body?: unknown;
-  width?: unknown;
-  height?: unknown;
-  left?: unknown;
-  top?: unknown;
-}
+const optionalFiniteNumber = z.number().optional().catch(undefined);
+const optionalString = z.string().optional().catch(undefined);
 
-interface IconifyAliasEntry {
-  parent?: unknown;
-  width?: unknown;
-  height?: unknown;
-  left?: unknown;
-  top?: unknown;
-}
+const iconifyIconSchema = z.object({
+  body: optionalString,
+  width: optionalFiniteNumber,
+  height: optionalFiniteNumber,
+  left: optionalFiniteNumber,
+  top: optionalFiniteNumber,
+});
 
-interface IconifySetResponse {
-  width?: unknown;
-  height?: unknown;
-  left?: unknown;
-  top?: unknown;
-  icons?: Record<string, IconifyIconEntry>;
-  aliases?: Record<string, IconifyAliasEntry>;
-}
+const iconifyAliasSchema = z.object({
+  parent: optionalString,
+  width: optionalFiniteNumber,
+  height: optionalFiniteNumber,
+  left: optionalFiniteNumber,
+  top: optionalFiniteNumber,
+});
 
-function asFiniteNumber(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
-}
+const iconifySetSchema = z.object({
+  width: optionalFiniteNumber,
+  height: optionalFiniteNumber,
+  left: optionalFiniteNumber,
+  top: optionalFiniteNumber,
+  icons: z.record(z.string(), iconifyIconSchema).optional().catch(undefined),
+  aliases: z.record(z.string(), iconifyAliasSchema).optional().catch(undefined),
+});
+
+type IconifySetResponse = z.infer<typeof iconifySetSchema>;
 
 function formatSvgNumber(value: number): string {
   return String(Number(value.toFixed(3)));
@@ -163,14 +166,13 @@ export function dashboardIconSource(
 
 function buildIconifySvg(set: IconifySetResponse, iconName: string): string | undefined {
   const alias = set.aliases?.[iconName];
-  const parentName = typeof alias?.parent === "string" ? alias.parent : undefined;
-  const entry = set.icons?.[iconName] ?? (parentName ? set.icons?.[parentName] : undefined);
-  if (typeof entry?.body !== "string" || !entry.body || /<script\b/iu.test(entry.body)) return undefined;
+  const entry = set.icons?.[iconName] ?? (alias?.parent ? set.icons?.[alias.parent] : undefined);
+  if (!entry?.body || /<script\b/iu.test(entry.body)) return undefined;
 
-  const left = asFiniteNumber(alias?.left) ?? asFiniteNumber(entry.left) ?? asFiniteNumber(set.left) ?? 0;
-  const top = asFiniteNumber(alias?.top) ?? asFiniteNumber(entry.top) ?? asFiniteNumber(set.top) ?? 0;
-  const width = asFiniteNumber(alias?.width) ?? asFiniteNumber(entry.width) ?? asFiniteNumber(set.width) ?? 16;
-  const height = asFiniteNumber(alias?.height) ?? asFiniteNumber(entry.height) ?? asFiniteNumber(set.height) ?? 16;
+  const left = alias?.left ?? entry.left ?? set.left ?? 0;
+  const top = alias?.top ?? entry.top ?? set.top ?? 0;
+  const width = alias?.width ?? entry.width ?? set.width ?? 16;
+  const height = alias?.height ?? entry.height ?? set.height ?? 16;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${INLINE_SVG_SIZE}" height="${INLINE_SVG_SIZE}" viewBox="${left} ${top} ${width} ${height}">${entry.body}</svg>`;
 }
 
@@ -178,35 +180,16 @@ export async function fetchIconifySVGs(
   names: readonly string[],
   signal?: AbortSignal,
 ): Promise<Record<string, string>> {
-  const byPrefix = new Map<string, Set<string>>();
-  for (const raw of names) {
-    if (!/^[a-z0-9-]+:[a-z0-9-]+$/u.test(raw)) continue;
-    const [prefix, iconName] = raw.split(":");
-    let group = byPrefix.get(prefix);
-    if (!group) {
-      group = new Set();
-      byPrefix.set(prefix, group);
-    }
-    group.add(iconName);
-  }
+  const valid = uniq(names.filter((raw) => /^[a-z0-9-]+:[a-z0-9-]+$/u.test(raw)));
+  const grouped = groupBy(valid, (name) => name.slice(0, name.indexOf(":")));
 
-  const requests: Promise<Array<[string, string]>>[] = [];
-  for (const [prefix, iconSet] of byPrefix) {
-    const iconList = [...iconSet];
-    for (let offset = 0; offset < iconList.length; offset += ICONIFY_BATCH_SIZE) {
-      const batch = iconList.slice(offset, offset + ICONIFY_BATCH_SIZE);
-      requests.push(fetchIconifyBatch(prefix, batch, signal));
-    }
-  }
+  const requests = Object.entries(grouped).flatMap(([prefix, fullNames]) => {
+    const iconNames = fullNames.map((name) => name.slice(prefix.length + 1));
+    return chunk(iconNames, ICONIFY_BATCH_SIZE).map((batch) => fetchIconifyBatch(prefix, batch, signal));
+  });
 
   const batches = await Promise.all(requests);
-  const resolved: Record<string, string> = {};
-  for (const entries of batches) {
-    for (const [name, svg] of entries) {
-      resolved[name] = svg;
-    }
-  }
-  return resolved;
+  return Object.fromEntries(batches.flat());
 }
 
 async function fetchIconifyBatch(
@@ -224,12 +207,12 @@ async function fetchIconifyBatch(
     const url = `https://api.iconify.design/${prefix}.json?icons=${iconNames.join(",")}`;
     const response = await fetch(url, { signal: controller.signal });
     if (response.status !== 200) return [];
-    const data = (await response.json()) as IconifySetResponse;
-    if (typeof data !== "object" || data === null) return [];
+    const parsed = iconifySetSchema.safeParse(await response.json());
+    if (!parsed.success) return [];
 
     const results: Array<[string, string]> = [];
     for (const iconName of iconNames) {
-      const svg = buildIconifySvg(data, iconName);
+      const svg = buildIconifySvg(parsed.data, iconName);
       if (svg) results.push([`${prefix}:${iconName}`, svg]);
     }
     return results;

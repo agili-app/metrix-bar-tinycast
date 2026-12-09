@@ -1,15 +1,17 @@
 import type { AsyncState } from "@raycast/utils";
 import { describe, expect, it } from "vite-plus/test";
 
+import { type Dashboard, type DashboardDetail, MetrixError } from "../src/lib/metrix";
 import {
   dashboardKeywords,
   dashboardSubtitle,
   filterAndGroupDashboards,
+  formatBytes,
   formatDashboardDetailMarkdown,
+  formatInboxMessageDetailMarkdown,
   formatInboxMessageMarkdown,
-  getEmptyView,
-} from "../src/lib/dashboard-state";
-import { type Dashboard, MetrixError } from "../src/lib/metrix";
+} from "../src/lib/presenters";
+import { getEmptyView, resolveDetailState, resolveListStatus } from "../src/lib/view-state";
 
 function makeDashboard(overrides: Partial<Dashboard> = {}): Dashboard {
   return {
@@ -33,7 +35,7 @@ describe("dashboard list feedback and grouping", () => {
     { isLoading: true, data: dashboards },
     { isLoading: true, error: new MetrixError("unavailable", "Old error") },
   ])("prioritizes loading feedback while entering or retrying", (state) => {
-    expect(getEmptyView(state)).toEqual({ title: "Loading Dashboards…" });
+    expect(getEmptyView(resolveListStatus(state, state.data?.length ?? 0))).toEqual({ title: "Loading Dashboards…" });
   });
 
   it.each([
@@ -48,22 +50,56 @@ describe("dashboard list feedback and grouping", () => {
     ["timeout", "Connection Timed Out"],
     ["response", "Could Not Load Dashboards"],
   ] as const)("explains %s errors", (kind, title) => {
-    expect(getEmptyView({ isLoading: false, error: new MetrixError(kind, "Recovery instructions") })).toEqual({
+    const status = resolveListStatus({ isLoading: false, error: new MetrixError(kind, "Recovery instructions") }, 0);
+    expect(getEmptyView(status)).toEqual({
       title,
       description: "Recovery instructions",
     });
   });
 
   it("distinguishes an empty installation from a search with no matches", () => {
-    expect(getEmptyView({ isLoading: false, data: [] }).title).toBe("No Dashboards Installed");
-    expect(getEmptyView({ isLoading: false, data: dashboards }).title).toBe("No Matching Dashboards");
+    expect(getEmptyView(resolveListStatus({ isLoading: false, data: [] }, 0)).title).toBe("No Dashboards Installed");
+    expect(getEmptyView(resolveListStatus({ isLoading: false, data: dashboards }, dashboards.length)).title).toBe(
+      "No Matching Dashboards",
+    );
   });
 
   it("keeps unexpected internal errors out of user-facing feedback", () => {
-    expect(getEmptyView({ isLoading: false, error: new Error("private response") })).toEqual({
+    const status = resolveListStatus({ isLoading: false, error: new Error("private response") }, 0);
+    expect(getEmptyView(status)).toEqual({
       title: "Could Not Load Dashboards",
       description: "Refresh dashboards and try again.",
     });
+  });
+
+  it("prevents stale cross-item detail data from leaking during selection switches", () => {
+    const previousDetail: DashboardDetail = {
+      id: "dash-a",
+      status: "ok",
+      updated_at: "2026-12-09T10:00:00Z",
+      revision: 1,
+    };
+
+    expect(
+      resolveDetailState(
+        { isLoading: true, data: previousDetail },
+        { active: true, matches: (detail) => detail.id === "dash-b" },
+      ),
+    ).toEqual({ status: "loading" });
+
+    expect(
+      resolveDetailState(
+        { isLoading: true, data: previousDetail },
+        { active: true, matches: (detail) => detail.id === "dash-a" },
+      ),
+    ).toEqual({ status: "loading", data: previousDetail });
+
+    expect(
+      resolveDetailState(
+        { isLoading: false, data: previousDetail },
+        { active: false, matches: (detail) => detail.id === "dash-a" },
+      ),
+    ).toEqual({ status: "idle" });
   });
 
   it("computes clean subtitles and deduplicated search keywords", () => {
@@ -93,9 +129,9 @@ describe("dashboard list feedback and grouping", () => {
     expect(dashboardSubtitle(randomInstance)).toBe("github-repo");
   });
 
-  it("partitions dashboards by pinned state and custom groups", () => {
+  it("partitions dashboards by pinned state and custom groups (including trimmed names)", () => {
     const items = [
-      makeDashboard({ id: "p1", name: "Pinned One", pinned: true, group: "Work" }),
+      makeDashboard({ id: "p1", name: "Pinned One", pinned: true, group: " Work " }),
       makeDashboard({ id: "w1", name: "Work Item", group: "Work", update_available: true }),
       makeDashboard({ id: "o1", name: "Ungrouped", enabled: false }),
     ];
@@ -115,17 +151,20 @@ describe("dashboard list feedback and grouping", () => {
     ]);
   });
 
-  it("formats dashboard detail diagnostics and parsed inbox messages", () => {
+  it("formats dashboard detail diagnostics and masks unexpected errors", () => {
     const detailMd = formatDashboardDetailMarkdown(
       makeDashboard({ name: "Work GitHub", description: "Repo metrics" }),
       {
-        id: "instance-1",
-        status: "error",
-        updated_at: "2026-12-09T10:00:00Z",
-        revision: 4,
-        error: "HTTP 403",
-        widget_error: "Widget timeout",
-        docs: "Configure token in settings.",
+        status: "ready",
+        data: {
+          id: "instance-1",
+          status: "error",
+          updated_at: "2026-12-09T10:00:00Z",
+          revision: 4,
+          error: "HTTP 403",
+          widget_error: "Widget timeout",
+          docs: "Configure token in settings.",
+        },
       },
     );
     expect(detailMd).toContain("# Work GitHub");
@@ -133,7 +172,16 @@ describe("dashboard list feedback and grouping", () => {
     expect(detailMd).toContain("Widget timeout");
     expect(detailMd).toContain("Configure token in settings.");
 
-    const msgMd = formatInboxMessageMarkdown({
+    const maskedMd = formatDashboardDetailMarkdown(makeDashboard({ name: "Work GitHub" }), {
+      status: "error",
+      error: new Error("secret internal stack"),
+    });
+    expect(maskedMd).toContain("Refresh and try again.");
+    expect(maskedMd).not.toContain("secret internal stack");
+  });
+
+  it("formats parsed inbox messages, byte sizes, and safe detail fallbacks", () => {
+    const baseMessage = {
       seq: 1,
       inbox_id: "alerts",
       source: "email",
@@ -141,6 +189,10 @@ describe("dashboard list feedback and grouping", () => {
       size: 2048,
       subject: "Alert",
       sender: "ops@example.com",
+    };
+
+    const msgMd = formatInboxMessageMarkdown({
+      ...baseMessage,
       parsed: {
         subject: "Alert",
         from: [{ address: "ops@example.com" }],
@@ -155,5 +207,18 @@ describe("dashboard list feedback and grouping", () => {
     expect(msgMd).toContain("All systems recovered.");
     expect(msgMd).toContain("report.txt (text/plain, 512 B)");
     expect(msgMd).toContain("truncated");
+
+    const errorMd = formatInboxMessageDetailMarkdown(
+      baseMessage,
+      { status: "error", error: new Error("private token leak") },
+      { includeHeaderOnError: true },
+    );
+    expect(errorMd).toContain("# Alert");
+    expect(errorMd).toContain("Refresh and try again.");
+    expect(errorMd).not.toContain("private token leak");
+
+    expect(formatBytes(-5)).toBe("0 B");
+    expect(formatBytes(Number.NaN)).toBe("0 B");
+    expect(formatBytes(512)).toBe("512 B");
   });
 });
