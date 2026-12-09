@@ -1,0 +1,64 @@
+{
+  "$schema": "https://www.raycast.com/schemas/extension.json",
+  "name": "metrix-bar",
+  "description": "Search your local Metrix.Bar dashboards and open their panels or settings in Tinycast.",
+  "categories": [
+    "Developer Tools",
+    "Productivity"
+  ],
+  "license": "MIT",
+  "author": "agili",
+  "type": "module",
+  "scripts": {
+    "build": "ray build -e dist -o dist",
+    "check": "vp check",
+    "typecheck": "tsc --noEmit",
+    "test": "vp test --run",
+    "format": "vp fmt"
+  },
+  "dependencies": {
+    "@raycast/api": "^2.12.1",
+    "@raycast/utils": "^2.3.3"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.5",
+    "@types/react": "19.3.0",
+    "react": "^19.3.1",
+    "typescript": "~6.0.3",
+    "vite-plus": "^1.6.0"
+  },
+  "icon": "icon.png",
+  "engines": {
+    "node": "24.x"
+  },
+  "commands": [
+    {
+      "name": "search-dashboards",
+      "title": "Search Dashboards",
+      "description": "Open a dashboard panel, configure a disabled dashboard, or add it to Tinycast Quicklinks.",
+      "mode": "view"
+    }
+  ],
+  "platforms": [
+    "macOS"
+  ],
+  "preferences": [
+    {
+      "name": "apiUrl",
+      "type": "textfield",
+      "title": "Local API URL",
+      "placeholder": "http://127.0.0.1:6387",
+      "description": "Copy the local API base URL from Metrix.Bar → Settings → Agent (for example, http://127.0.0.1:6387).",
+      "required": true
+    },
+    {
+      "name": "apiToken",
+      "type": "password",
+      "title": "API Token",
+      "placeholder": "Paste API Token",
+      "description": "Copy the Bearer token from Metrix.Bar → Settings → Agent.",
+      "required": true
+    }
+  ],
+  "title": "Metrix.Bar"
+}
