@@ -69,7 +69,7 @@ Press `Return` to act on the selected dashboard:
 - `⌘E`: Rename the selected dashboard instance locally.
 - `⌘⇧P`: Pause or resume delivery in **Search Inboxes**.
 
-Common actions (`⌘K`) remain available even when the list is empty or Metrix.Bar is offline, including **Add All to Tinycast Search** (when 2 or more dashboards are enabled), **Refresh All Dashboards**, **Open Metrix.Bar**, **Open Metrix.Bar Settings** (Agent, Registries, Account, General), and **Extension Preferences**.
+Common actions (`⌘K`) remain available even when the list is empty or Metrix.Bar is offline: **Refresh List**, **Open Metrix.Bar**, **Open Metrix.Bar Settings** (Agent, Registries, Account, General), and **Extension Preferences**. When enabled dashboards are loaded, **Refresh All Dashboards** (1 or more enabled) and **Add All to Tinycast Search** (2 or more enabled) are also available.
 
 ## Open Dashboards Directly from Tinycast Search
 
@@ -97,7 +97,7 @@ Add enabled dashboards to Tinycast's root search using built-in Quicklinks:
 
 ### Privacy & Network Access
 
-Quicklinks, copied links, and error messages never expose your API token or inbox webhook secrets. All dashboard, registry, and inbox requests stay on your Mac via Metrix.Bar's local API; dashboard icons are fetched from Iconify or the dashboard's icon URL when needed.
+Quicklinks, copied panel/install links, and error messages never expose your API token or inbox webhook secrets. **Copy Webhook URL** copies the inbox's full secret-bearing webhook URL as concealed clipboard text; treat copied webhook URLs as secrets and do not share them publicly. All dashboard, registry, and inbox requests stay on your Mac via Metrix.Bar's local API; dashboard icons are fetched from Iconify or the dashboard's icon URL when needed.
 
 ## License
 
