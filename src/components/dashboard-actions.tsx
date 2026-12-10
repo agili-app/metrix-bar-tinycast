@@ -175,6 +175,15 @@ export function DashboardActions({
       onSuccess: refresh,
     });
 
+  const toggleDetailAction = (
+    <Action
+      title={isShowingDetail ? "Hide Details" : "Show Details"}
+      icon={Icon.Sidebar}
+      shortcut={{ modifiers: ["cmd"], key: "d" }}
+      onAction={onToggleDetail}
+    />
+  );
+
   return (
     <ActionPanel>
       <ActionPanel.Section>
@@ -184,12 +193,8 @@ export function DashboardActions({
           target={url}
         />
         {dashboard.enabled ? (
-          <Action.Open title="Open Dashboard Settings" icon={Icon.Gear} target={dashboardSettingsURL(dashboard.id)} />
-        ) : (
-          <Action title="Enable Dashboard" icon={Icon.CheckCircle} onAction={handleToggleEnabled} />
-        )}
-        {dashboard.enabled && (
           <>
+            <Action.Open title="Open Dashboard Settings" icon={Icon.Gear} target={dashboardSettingsURL(dashboard.id)} />
             <ActionPanel.Submenu title="Panel Actions" icon={Icon.AppWindow}>
               <Action
                 title="Open in Window"
@@ -225,16 +230,7 @@ export function DashboardActions({
               shortcut={{ modifiers: ["cmd", "shift"], key: "r" }}
               onAction={handleRefreshDashboard}
             />
-          </>
-        )}
-        <Action
-          title={isShowingDetail ? "Hide Details" : "Show Details"}
-          icon={Icon.Sidebar}
-          shortcut={{ modifiers: ["cmd"], key: "d" }}
-          onAction={onToggleDetail}
-        />
-        {dashboard.enabled && (
-          <>
+            {toggleDetailAction}
             <Action
               title="Add to Tinycast Search"
               icon={Icon.PlusCircle}
@@ -247,6 +243,11 @@ export function DashboardActions({
               shortcut={Keyboard.Shortcut.Common.Copy}
               content={url}
             />
+          </>
+        ) : (
+          <>
+            {toggleDetailAction}
+            <Action title="Enable Dashboard" icon={Icon.CheckCircle} onAction={handleToggleEnabled} />
           </>
         )}
         <Action

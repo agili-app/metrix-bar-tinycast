@@ -221,4 +221,28 @@ describe("dashboard list feedback and grouping", () => {
     expect(formatBytes(Number.NaN)).toBe("0 B");
     expect(formatBytes(512)).toBe("512 B");
   });
+
+  it("escapes untrusted Markdown and HTML in inbox previews to block remote tracking images", () => {
+    const md = formatInboxMessageMarkdown({
+      seq: 2,
+      inbox_id: "alerts",
+      source: "email",
+      received_at: 1796800000000,
+      size: 128,
+      subject: "Hi\n![](https://tracker.example/sub.png)",
+      sender: "evil@example.com",
+      parsed: {
+        subject: "Hi\n![](https://tracker.example/sub.png)",
+        from: [{ address: "evil@example.com" }],
+        to: [],
+        cc: [],
+        text: 'Body ![](https://tracker.example/p.png) and <img src="https://tracker.example/h.png">',
+        attachments: [{ name: "![x](https://tracker.example/a.png)", size: 64, type: "text/plain" }],
+      },
+    });
+    expect(md).not.toMatch(/(?<!\\)!\[/u);
+    expect(md).not.toMatch(/(?<!\\)<img\b/iu);
+    expect(md).toContain("\\!\\[\\](https://tracker.example/p.png)");
+    expect(md).toContain("\\<img ");
+  });
 });
